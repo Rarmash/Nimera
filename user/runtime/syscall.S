@@ -77,6 +77,10 @@ nimera_terminal_end_update:
 	ret
 	.global nimera_window_create
 nimera_window_create:
+	/* C: flags, info. Kernel window ABI: info, flags. */
+	mov x9, x4
+	mov x4, x5
+	mov x5, x9
 	mov x8, #25
 	svc #0
 	ret
@@ -143,5 +147,11 @@ nimera_getcwd:
 	.global nimera_getpid
 nimera_getpid:
 	mov x8, #22
+	svc #0
+	ret
+
+	.global nimera_replace_file
+nimera_replace_file:
+	mov x8, #29
 	svc #0
 	ret

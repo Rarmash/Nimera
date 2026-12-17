@@ -1402,8 +1402,9 @@ irq_enable();
 
 #if NIMERA_NIMEDIT_GUI_TEST
 	{
-		struct elf_argument arguments[2] = {{"/apps/nimedit", 14ULL},
-			{"/tmp/nimedit.txt", 15ULL}};
+		struct elf_argument arguments[2] = {
+			{"/apps/nimedit", sizeof("/apps/nimedit") - 1U},
+			{"/tmp/nimedit.txt", sizeof("/tmp/nimedit.txt") - 1U}};
 		enum elf_result elf_result;
 		terminal_init();
 		elf_result = elf_load_user(vfs_root(), arguments[0].text, arguments, 2U);

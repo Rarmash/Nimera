@@ -467,7 +467,7 @@ int window_manager_init(void)
 	#if NIMERA_WINDOW_TEST
 	(void)window_manager_test();
 	#endif
-	window_focus(window_count > 1U ? &windows[1] : terminal_window);
+	window_focus(NIMERA_WORKSPACE || window_count <= 1U ? terminal_window : &windows[1]);
 	compositor_present();
 	return 0;
 }

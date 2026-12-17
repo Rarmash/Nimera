@@ -793,6 +793,17 @@ long long elf_user_rmdir(const char *path)
 	return user_vfs_result(vfs_rmdir(user_cwd, path));
 }
 
+long long elf_user_replace_file(const char *path, const char *data, u64 size)
+{
+	struct vfs_node *node = (struct vfs_node *)0;
+	enum vfs_error error;
+	if (operation_process() == (struct process *)0 || user_cwd == (struct vfs_node *)0)
+		return NIMERA_NERR_INVALID;
+	error = vfs_write(user_cwd, path, data, size, &node);
+	if (node != (struct vfs_node *)0) vfs_node_release(node);
+	return user_vfs_result(error);
+}
+
 long long elf_user_rename(const char *source, const char *destination)
 {
 	return user_vfs_result(vfs_rename(user_cwd, source, destination));
@@ -893,7 +904,7 @@ int elf_install_test_payload(struct vfs_node *root)
 	extern const unsigned char _binary_build_user_app_guidemo_elf_start[];
 	extern const unsigned char _binary_build_user_app_guidemo_elf_end[];
 	#endif
-	#if NIMERA_NIMEDIT_GUI_TEST
+	#if NIMERA_NIMEDIT_GUI_TEST || NIMERA_WORKSPACE
 	extern const unsigned char _binary_build_user_app_nimedit_elf_start[];
 	extern const unsigned char _binary_build_user_app_nimedit_elf_end[];
 	#endif
@@ -955,7 +966,7 @@ int elf_install_test_payload(struct vfs_node *root)
 			{"/apps/guidemo", _binary_build_user_app_guidemo_elf_start,
 			 _binary_build_user_app_guidemo_elf_end}
 			#endif
-			#if NIMERA_NIMEDIT_GUI_TEST
+			#if NIMERA_NIMEDIT_GUI_TEST || NIMERA_WORKSPACE
 			,{"/apps/nimedit", _binary_build_user_app_nimedit_elf_start,
 			 _binary_build_user_app_nimedit_elf_end}
 			#endif

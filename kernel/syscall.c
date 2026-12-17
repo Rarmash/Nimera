@@ -1,6 +1,7 @@
 #include <nimera/abi/syscall.h>
 #include <nimera/console.h>
 #include <nimera/elf.h>
+#include <nimera/pmm.h>
 #include <nimera/process.h>
 #include <nimera/irq.h>
 #include <nimera/mmu.h>
@@ -86,9 +87,14 @@ static long long syscall_window_create(struct irq_frame *frame)
 static long long syscall_window_read_event(struct irq_frame *frame)
 {
 	struct nimera_window_event event;
+	int result;
 	if (mmu_user_writable_range(frame->x[1], sizeof(event)) == 0)
 		return NIMERA_NERR_INVALID;
-	if (window_manager_read_user_event(process_current(), frame->x[0], &event) != 0)
+	/* Like terminal input, this sleep requires a device IRQ after SVC. */
+	irq_enable();
+	result = window_manager_read_user_event(process_current(), frame->x[0], &event);
+	irq_disable();
+	if (result != 0)
 		return NIMERA_NERR_BAD_HANDLE;
 	if (copy_to_user(frame->x[1], (const char *)(const void *)&event, sizeof(event)) != 0)
 		return NIMERA_NERR_INVALID;
@@ -322,6 +328,35 @@ struct irq_frame *syscall_handle(struct irq_frame *frame)
 		frame->x[0] = copy_user_path(frame->x[0], frame->x[1], path) != 0 ?
 			(u64)NIMERA_NERR_INVALID : (u64)elf_user_rmdir(path);
 		return frame;
+	}
+	case NIMERA_SYS_REPLACE_FILE: {
+		char path[VFS_PATH_MAX];
+		char *data = (char *)0;
+		u64 size = frame->x[3];
+		u64 pages = 0ULL, physical = 0ULL;
+		long long result;
+		if (size > NIMERA_REPLACE_FILE_MAX) {
+			frame->x[0] = (u64)NIMERA_NERR_TOO_LARGE; return frame;
+		}
+		if (copy_user_path(frame->x[0], frame->x[1], path) != 0 ||
+		    (size != 0ULL && mmu_user_readable_range(frame->x[2], size) == 0)) {
+			frame->x[0] = (u64)NIMERA_NERR_INVALID; return frame;
+		}
+		if (size != 0ULL) {
+			/* The kernel heap has a one-page maximum allocation. */
+			pages = (size + NIMERA_PAGE_SIZE - 1ULL) / NIMERA_PAGE_SIZE;
+			if (pmm_alloc_contiguous(pages, &physical) != 0) {
+				frame->x[0] = (u64)NIMERA_NERR_NO_MEMORY; return frame;
+			}
+			data = (char *)(unsigned long)physical;
+		}
+		if (size != 0ULL && copy_from_user(data, frame->x[2], size) != 0)
+			result = NIMERA_NERR_INVALID;
+		else
+			result = elf_user_replace_file(path, data, size);
+		for (u64 page = 0ULL; page < pages; ++page)
+			pmm_free_page(physical + page * NIMERA_PAGE_SIZE);
+		frame->x[0] = (u64)result; return frame;
 	}
 	case NIMERA_SYS_RENAME: {
 		char source[VFS_PATH_MAX];

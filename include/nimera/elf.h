@@ -49,6 +49,7 @@ long long elf_user_close(unsigned int handle);
 long long elf_user_mkdir(const char *path);
 long long elf_user_unlink(const char *path);
 long long elf_user_rmdir(const char *path);
+long long elf_user_replace_file(const char *path, const char *data, u64 size);
 long long elf_user_rename(const char *source, const char *destination);
 long long elf_user_getcwd(char *buffer, u64 capacity);
 void elf_user_close_all(void);

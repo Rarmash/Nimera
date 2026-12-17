@@ -25,16 +25,8 @@ static int load_file(struct user_editor *editor, const char *path)
 
 static int save_file(const struct user_editor *editor, const char *path)
 {
-	long long handle = nimera_open(path, string_length(path), NIMERA_OPEN_WRITE | NIMERA_OPEN_CREATE | NIMERA_OPEN_TRUNCATE);
-	u64 written = 0ULL;
-	if (handle < 0LL) return (int)handle;
-	while (written < editor->length) {
-		long long result = nimera_write_file((u64)handle, editor->data + written, editor->length - written);
-		if (result <= 0LL) { (void)nimera_close((u64)handle); return -1; }
-		written += (u64)result;
-	}
-	if (nimera_close((u64)handle) != 0LL) return -1;
-	return 0;
+	return (int)nimera_replace_file(path, string_length(path),
+		editor->data, editor->length);
 }
 
 static void encode_codepoint(u32 cp, char output[5])
@@ -60,23 +52,26 @@ static void draw_line(struct nimera_gui_window *window, const struct user_editor
 static void draw(struct nimera_gui_window *window, const struct user_editor *editor,
 	const char *path, const char *status, u64 *first_line, u64 *first_column)
 {
-	u64 top = 14ULL, bottom = window->canvas.height > 38ULL ? window->canvas.height - 34ULL : 4ULL;
-	u64 rows = bottom > top ? (bottom - top) / nimera_gui_font_line_height() : 1ULL;
+	u64 line_height = nimera_gui_font_line_height();
+	/* Reserve the same two header lines whether or not the file is dirty. */
+	u64 top = 12ULL + 2ULL * line_height;
+	u64 bottom = window->canvas.height > 34ULL ? window->canvas.height - 34ULL : 0ULL;
+	u64 rows = bottom > top ? (bottom - top) / line_height : 0ULL;
 	u64 columns = window->canvas.width > 24ULL ? (window->canvas.width - 24ULL) / 10ULL : 1ULL;
 	u64 line = user_editor_line_number(editor, editor->cursor), column = user_editor_line_column(editor, editor->cursor);
 	if (line < *first_line) *first_line = line;
-	if (line >= *first_line + rows) *first_line = line - rows + 1ULL;
+	if (rows != 0ULL && line >= *first_line + rows) *first_line = line - rows + 1ULL;
 	if (column < *first_column) *first_column = column;
 	if (column >= *first_column + columns) *first_column = column - columns + 1ULL;
 	nimera_gui_clear(&window->canvas, NIMERA_GUI_COLOR_BACKGROUND);
 	nimera_gui_draw_text(&window->canvas, 12, 8, "NimEdit 0.3 - ", NIMERA_GUI_COLOR_ACCENT);
-	nimera_gui_draw_text(&window->canvas, 142, 8, path, NIMERA_GUI_COLOR_TEXT);
-	if (editor->dirty != 0U) nimera_gui_draw_text(&window->canvas, 12, 26, "* modified", NIMERA_GUI_COLOR_ACCENT);
+	nimera_gui_draw_text(&window->canvas, 152, 8, path, NIMERA_GUI_COLOR_TEXT);
+	if (editor->dirty != 0U) nimera_gui_draw_text(&window->canvas, 12, (long long)(8ULL + line_height), "* modified", NIMERA_GUI_COLOR_ACCENT);
 	for (u64 row = 0ULL; row < rows; ++row) if (*first_line + row < user_editor_line_count(editor))
-		draw_line(window, editor, *first_line + row, *first_column, 12, (long long)(top + row * nimera_gui_font_line_height()), columns);
+		draw_line(window, editor, *first_line + row, *first_column, 12, (long long)(top + row * line_height), columns);
 	if (line >= *first_line && line < *first_line + rows && column >= *first_column && column < *first_column + columns)
 		nimera_gui_fill_rect(&window->canvas, (struct nimera_gui_rect){12LL + (long long)(column - *first_column) * 10LL,
-		(long long)(top + (line - *first_line) * nimera_gui_font_line_height()), 2ULL, 16ULL}, NIMERA_GUI_COLOR_ACCENT);
+		(long long)(top + (line - *first_line) * line_height), 2ULL, 16ULL}, NIMERA_GUI_COLOR_ACCENT);
 	nimera_gui_fill_rect(&window->canvas, (struct nimera_gui_rect){0, (long long)bottom, window->canvas.width, 34ULL}, NIMERA_GUI_COLOR_PANEL);
 	nimera_gui_draw_text(&window->canvas, 12, (long long)bottom + 7LL, status != (const char *)0 ? status : "Ctrl-S Save | Ctrl-Q Quit", NIMERA_GUI_COLOR_TEXT);
 	nimera_gui_draw_text(&window->canvas, 520, (long long)bottom + 7LL, "Ln ", NIMERA_GUI_COLOR_ACCENT);

@@ -26,7 +26,7 @@ static struct utf8_decoder decoder;
 
 static struct nimera_surface *fb_surface(void)
 {
-#if NIMERA_WINDOW_TEST
+#if NIMERA_WINDOW_TEST || NIMERA_WORKSPACE || NIMERA_NIMEDIT_GUI_TEST
 	return window_manager_terminal_client_surface();
 #else
 	return compositor_terminal_surface();
@@ -125,13 +125,15 @@ static void fb_newline(void)
 int terminal_fb_init(void)
 {
 	u64 count;
-#if NIMERA_WINDOW_TEST
+#if NIMERA_WINDOW_TEST || NIMERA_WORKSPACE || NIMERA_NIMEDIT_GUI_TEST
 	if (window_manager_init() != 0) return -1;
 #else
 	if (compositor_init() != 0) return -1;
 #endif
-	columns = (unsigned int)(fb_surface()->width / graphics_cell_width());
-	rows = (unsigned int)(fb_surface()->height / graphics_cell_height());
+	struct nimera_surface *surface = fb_surface();
+	if (surface == (struct nimera_surface *)0) return -1;
+	columns = (unsigned int)(surface->width / graphics_cell_width());
+	rows = (unsigned int)(surface->height / graphics_cell_height());
 	if (columns == 0U || rows == 0U) return -1;
 	count = (u64)rows * columns;
 	if ((count + FB_CELL_CHUNK_CAPACITY - 1ULL) /

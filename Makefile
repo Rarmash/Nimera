@@ -38,6 +38,8 @@ USER_GUI_TEST ?= 0
 GUI_RUNTIME_TEST ?= 0
 GUI_TEXTFIELD_TEST ?= 0
 NIMEDIT_GUI_TEST ?= 0
+WORKSPACE ?= 0
+PYTHON ?= python3
 ELF_INSTALL_TEST ?= 0
 ELF_RUN_TEST ?= 0
 BLOCK_TEST ?= 0
@@ -78,6 +80,8 @@ STORAGE_IMAGE ?= $(STORAGE_DIR)/nimera-test.img
 STORAGE_SIZE ?= 64M
 QEMU_MEMORY ?= 128M
 QEMU_MACHINE ?= virt,gic-version=2
+QEMU_DISPLAY ?= $(if $(filter Darwin,$(shell uname -s)),cocoa,gtk)
+WORKSPACE_IMAGE ?= $(STORAGE_DIR)/workspace.img
 USER_APP_BUILD_DIR ?= build-user-app
 USER_APP_ELF := $(USER_APP_BUILD_DIR)/hello.elf
 USER_CAT_ELF := $(USER_APP_BUILD_DIR)/cat.elf
@@ -175,6 +179,7 @@ CFLAGS := \
 	-DNIMERA_GUI_RUNTIME_TEST=$(GUI_RUNTIME_TEST) \
 	-DNIMERA_GUI_TEXTFIELD_TEST=$(GUI_TEXTFIELD_TEST) \
 	-DNIMERA_NIMEDIT_GUI_TEST=$(NIMEDIT_GUI_TEST) \
+	-DNIMERA_WORKSPACE=$(WORKSPACE) \
 	-DNIMERA_TERMINAL_APP_TEST=$(TERMINAL_APP_TEST) \
 	-DNIMERA_TERMINAL_FAULT_TEST=$(TERMINAL_FAULT_TEST) \
 	-DNIMERA_TERMINAL_CHECK_TEST=$(TERMINAL_CHECK_TEST) \
@@ -202,7 +207,7 @@ OBJECTS += $(BUILD_DIR)/pidtest-payload.o $(BUILD_DIR)/proctest-payload.o $(BUIL
 OBJECTS += $(BUILD_DIR)/upper-payload.o
 OBJECTS += $(BUILD_DIR)/pipetest-payload.o
 OBJECTS += $(BUILD_DIR)/jobtest-payload.o
-ifneq ($(NIMEDIT_GUI_TEST),0)
+ifneq ($(filter-out 0,$(NIMEDIT_GUI_TEST) $(WORKSPACE)),)
 OBJECTS += $(BUILD_DIR)/nimedit-payload.o
 endif
 ifneq ($(USER_GUI_TEST),0)
@@ -216,7 +221,7 @@ OBJECTS += $(BUILD_DIR)/termcheck-payload.o
 endif
 endif
 
-.PHONY: build user-app run-panic run-nimedit-gui-format run-nimedit-gui run run-timer run-memory run-exception run-pmm run-heap run-mmu run-mmu-fault run-protection run-protection-write run-protection-exec run-irq run-uart-irq run-uart-overflow run-sched run-blocking run-vfs run-vfs-write run-terminal run-terminal-size run-terminal-size-fallback run-editor run-block run-user run-user-protection run-user-terminal run-user-editor-format run-user-editor run-user-editor-test run-user-utils run-elf-format run-elf run-elf-test run-user-files run-commands run-terminal-app run-terminal-app-format run-terminal-fault run-processes run-pipes run-redirection run-jobs run-fb-terminal run-fb-terminal-test run-native-input-test run-utf8-test run-compositor run-windows run-window-close run-window-resize run-render-batching run-user-gui-format run-user-gui run-gui-runtime-format run-gui-runtime run-gui-textfield run-font nimfs-elf-disk-create nimfs-elf-disk-reset disk-create disk-reset nimfs-disk-create nimfs-disk-reset nimfs-root-create nimfs-data-create nimfs-data-reset nimfs-data2-create nimfs-data2-reset run-nimfs-format run-nimfs run-nimfs-data-format run-nimfs-multi-format run-nimfs-multi run-nimfs-volume-format run-mounts run-volume clean
+.PHONY: workspace-init workspace build user-app run-panic run-nimedit-gui-format run-nimedit-gui run run-timer run-memory run-exception run-pmm run-heap run-mmu run-mmu-fault run-protection run-protection-write run-protection-exec run-irq run-uart-irq run-uart-overflow run-sched run-blocking run-vfs run-vfs-write run-terminal run-terminal-size run-terminal-size-fallback run-editor run-block run-user run-user-protection run-user-terminal run-user-editor-format run-user-editor run-user-editor-test run-user-utils run-elf-format run-elf run-elf-test run-user-files run-commands run-terminal-app run-terminal-app-format run-terminal-fault run-processes run-pipes run-redirection run-jobs run-fb-terminal run-fb-terminal-test run-native-input-test run-utf8-test run-compositor run-windows run-window-close run-window-resize run-render-batching run-user-gui-format run-user-gui run-gui-runtime-format run-gui-runtime run-gui-textfield run-font nimfs-elf-disk-create nimfs-elf-disk-reset disk-create disk-reset nimfs-disk-create nimfs-disk-reset nimfs-root-create nimfs-data-create nimfs-data-reset nimfs-data2-create nimfs-data2-reset run-nimfs-format run-nimfs run-nimfs-data-format run-nimfs-multi-format run-nimfs-multi run-nimfs-volume-format run-mounts run-volume clean
 
 build: $(ELF)
 
@@ -604,6 +609,19 @@ run-gui-textfield: nimfs-elf-disk-create user-app
 	$(MAKE) BUILD_DIR=build-gui-textfield FRAMEBUFFER_TERMINAL=0 NIMFS_BOOT=1 ELF_INSTALL_TEST=1 USER_GUI_TEST=1 GUI_TEXTFIELD_TEST=1 BLOCK_TEST=0 build
 	$(QEMU) -machine $(QEMU_MACHINE) -m $(QEMU_MEMORY) -cpu cortex-a72 -nographic -monitor none -serial stdio -global virtio-mmio.force-legacy=false -drive if=none,file=$(NIMFS_ELF_IMAGE),format=raw,id=nimera-disk -device virtio-blk-device,drive=nimera-disk -device loader,file=build-gui-textfield/baremetal-aarch64.elf,cpu-num=0
 
+# Preparation and ordinary boot use distinct images/build modes. The
+# initializer publishes only a completed new image and never replaces one.
+export WORKSPACE_IMAGE
+
+workspace-init:
+	$(MAKE) BUILD_DIR=build-workspace-format WORKSPACE=1 NIMFS_FORMAT_TEST=1 ELF_INSTALL_TEST=1 build
+	$(PYTHON) tools/workspace.py init "$(QEMU)" "$(QEMU_MACHINE)" "$(QEMU_MEMORY)" build-workspace-format/baremetal-aarch64.elf
+
+workspace:
+	@test -f "$$WORKSPACE_IMAGE" || { echo "No workspace image. Run make workspace-init first." >&2; exit 1; }
+	$(MAKE) BUILD_DIR=build-workspace WORKSPACE=1 NIMFS_BOOT=1 FRAMEBUFFER_TERMINAL=1 TERMINAL_SIZE_NO_RESPONSE=1 build
+	$(PYTHON) tools/workspace.py run "$(QEMU)" "$(QEMU_MACHINE)" "$(QEMU_MEMORY)" build-workspace/baremetal-aarch64.elf "$(QEMU_DISPLAY)"
+
 run-nimedit-gui-format: nimfs-elf-disk-reset user-app
 	rm -rf build-nimedit-gui-format
 	$(MAKE) BUILD_DIR=build-nimedit-gui-format FRAMEBUFFER_TERMINAL=0 NIMFS_FORMAT_TEST=1 NIMFS_BOOT=0 ELF_INSTALL_TEST=1 NIMEDIT_GUI_TEST=1 BLOCK_TEST=0 build
@@ -611,8 +629,8 @@ run-nimedit-gui-format: nimfs-elf-disk-reset user-app
 
 run-nimedit-gui: nimfs-elf-disk-create user-app
 	rm -rf build-nimedit-gui
-	$(MAKE) BUILD_DIR=build-nimedit-gui FRAMEBUFFER_TERMINAL=0 NIMFS_BOOT=1 ELF_INSTALL_TEST=1 NIMEDIT_GUI_TEST=1 BLOCK_TEST=0 build
-	$(QEMU) -machine $(QEMU_MACHINE) -m $(QEMU_MEMORY) -cpu cortex-a72 -display cocoa -monitor none -serial stdio -global virtio-mmio.force-legacy=false -drive if=none,file=$(NIMFS_ELF_IMAGE),format=raw,id=nimera-disk -device virtio-blk-device,drive=nimera-disk -device virtio-gpu-device -device virtio-keyboard-device,display=default -device virtio-tablet-device,display=default -device loader,file=build-nimedit-gui/baremetal-aarch64.elf,cpu-num=0
+	$(MAKE) BUILD_DIR=build-nimedit-gui FRAMEBUFFER_TERMINAL=1 TERMINAL_SIZE_NO_RESPONSE=1 NIMFS_BOOT=1 ELF_INSTALL_TEST=1 NIMEDIT_GUI_TEST=1 BLOCK_TEST=0 build
+	$(QEMU) -machine $(QEMU_MACHINE) -m $(QEMU_MEMORY) -cpu cortex-a72 -display "$(QEMU_DISPLAY)" -monitor none -serial stdio -global virtio-mmio.force-legacy=false -drive if=none,file=$(NIMFS_ELF_IMAGE),format=raw,id=nimera-disk -device virtio-blk-device,drive=nimera-disk -device virtio-gpu-device -device virtio-keyboard-device -device virtio-tablet-device -device loader,file=build-nimedit-gui/baremetal-aarch64.elf,cpu-num=0
 
 run-render-batching: disk-create
 	rm -rf build-render-batching
@@ -1064,4 +1082,4 @@ run-mounts: nimfs-root-reset nimfs-data-reset
 
 
 clean:
-	rm -rf build build-run build-panic build-timer build-memory build-exception build-pmm build-heap build-mmu build-mmu-fault build-protection build-protection-write build-protection-exec build-irq build-uart-irq build-uart-overflow build-sched build-blocking build-vfs build-vfs-write build-terminal build-terminal-size build-terminal-size-fallback build-editor build-block build-user build-user-protection build-nimfs build-nimfs-format build-nimfs-multi-format build-nimfs-multi build-nimfs-volume-format build-mounts build-volume build-elf build-elf-format build-elf-test build-elf-test2 build-user-files build-user-format build-shell-user build-shell-terminal build-commands build-command-format build-terminal-app build-terminal-format build-terminal-fault build-user-terminal build-user-terminal-format build-user-editor build-user-editor-test build-user-editor-shell build-user-utils build-processes build-pipes build-redirection build-jobs build-jobs-interactive build-graphics build-fb-terminal build-fb-terminal-test build-compositor build-windows build-window-close build-window-resize build-render-batching build-render-before build-native-input-test build-utf8-test build-user-app build-user-app-test build-user-gui build-user-gui-format build-gui-format build-utils build-utils-format build-gui-runtime build-gui-runtime-format build-gui-textfield build-nimedit-gui build-nimedit-gui-format
+	rm -rf build build-run build-panic build-timer build-memory build-exception build-pmm build-heap build-mmu build-mmu-fault build-protection build-protection-write build-protection-exec build-irq build-uart-irq build-uart-overflow build-sched build-blocking build-vfs build-vfs-write build-terminal build-terminal-size build-terminal-size-fallback build-editor build-block build-user build-user-protection build-nimfs build-nimfs-format build-nimfs-multi-format build-nimfs-multi build-nimfs-volume-format build-mounts build-volume build-elf build-elf-format build-elf-test build-elf-test2 build-user-files build-user-format build-shell-user build-shell-terminal build-commands build-command-format build-terminal-app build-terminal-format build-terminal-fault build-user-terminal build-user-terminal-format build-user-editor build-user-editor-test build-user-editor-shell build-user-utils build-processes build-pipes build-redirection build-jobs build-jobs-interactive build-graphics build-fb-terminal build-fb-terminal-test build-compositor build-windows build-window-close build-window-resize build-render-batching build-render-before build-native-input-test build-utf8-test build-user-app build-user-app-test build-user-gui build-user-gui-format build-gui-format build-utils build-utils-format build-gui-runtime build-gui-runtime-format build-gui-textfield build-nimedit-gui build-nimedit-gui-format build-workspace build-workspace-format

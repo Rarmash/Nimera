@@ -181,8 +181,10 @@ static int alloc_block(u32 *result) {
     u32 byte = b / 8U, bit = b % 8U;
     if ((fs.bitmap[byte] & (1U << bit)) == 0) {
       fs.bitmap[byte] |= (unsigned char)(1U << bit);
-      if (save_bitmap_block(byte / NIMFS_BLOCK_SIZE) != 0)
+      if (save_bitmap_block(byte / NIMFS_BLOCK_SIZE) != 0) {
+        fs.bitmap[byte] &= (unsigned char)~(1U << bit);
         return -1;
+      }
       *result = b;
       return 0;
     }
@@ -402,30 +404,57 @@ static enum vfs_error nf_mkdir(struct vfs_node *d, const char *name,
     return VFS_NO_MEMORY;
   return make_node(dir, name, ino, result);
 }
-static int replace_data(u32 ino, const char *data, u64 size) {
+static enum vfs_error replace_data(u32 ino, const char *data, u64 size) {
   struct nimfs_inode *in = &fs.inodes[ino];
-  u32 fresh[NIMFS_DIRECT];
-  unsigned int need = (unsigned int)((size + 511ULL) / 512ULL);
-  if (size > NIMFS_FILE_MAX || need > NIMFS_DIRECT)
-    return -2;
-  for (unsigned int i = 0; i < need; ++i) {
-    if (alloc_block(&fresh[i]) != 0)
-      return -1;
-    zero(io_buffer, 512);
-    for (u64 j = 0; j < 512ULL && ((u64)i * 512ULL + j) < size; ++j)
-      io_buffer[j] = (unsigned char)data[(u64)i * 512ULL + j];
-    if (disk_write(fresh[i], io_buffer) != 0)
-      return -1;
-  }
-  for (unsigned int i = need; i < NIMFS_DIRECT; ++i)
-    fresh[i] = 0;
+  struct nimfs_inode old;
+  u32 fresh[NIMFS_DIRECT] = {0};
+  unsigned int allocated = 0;
+  unsigned int need;
+  enum vfs_error error;
+  if (size > NIMFS_FILE_MAX)
+    return VFS_TOO_LARGE;
+  need = (unsigned int)((size + 511ULL) / 512ULL);
+  old.size = in->size;
   for (unsigned int i = 0; i < NIMFS_DIRECT; ++i)
-    if (in->blocks[i] != 0U)
-      free_block(in->blocks[i]);
+    old.blocks[i] = in->blocks[i];
+  for (unsigned int i = 0; i < need; ++i) {
+    if (alloc_block(&fresh[i]) != 0) {
+      error = VFS_NO_MEMORY;
+      goto discard_fresh;
+    }
+    ++allocated;
+    zero(io_buffer, NIMFS_BLOCK_SIZE);
+    for (u64 j = 0; j < NIMFS_BLOCK_SIZE &&
+                    ((u64)i * NIMFS_BLOCK_SIZE + j) < size; ++j)
+      io_buffer[j] = (unsigned char)data[(u64)i * NIMFS_BLOCK_SIZE + j];
+    if (disk_write(fresh[i], io_buffer) != 0) {
+      error = VFS_IO_ERROR;
+      goto discard_fresh;
+    }
+  }
   for (unsigned int i = 0; i < NIMFS_DIRECT; ++i)
     in->blocks[i] = fresh[i];
   in->size = size;
-  return save_inode(ino);
+  if (save_inode(ino) != 0) {
+    in->size = old.size;
+    for (unsigned int i = 0; i < NIMFS_DIRECT; ++i)
+      in->blocks[i] = old.blocks[i];
+    /* If the outcome is uncertain, keep both sets allocated. */
+    if (save_inode(ino) != 0)
+      return VFS_IO_ERROR;
+    error = VFS_IO_ERROR;
+    goto discard_fresh;
+  }
+  /* Reclamation is after commit; its failure must not undo the save. */
+  for (unsigned int i = 0; i < NIMFS_DIRECT; ++i)
+    if (old.blocks[i] != 0U)
+      (void)free_block(old.blocks[i]);
+  return VFS_OK;
+
+discard_fresh:
+  while (allocated != 0U)
+    (void)free_block(fresh[--allocated]);
+  return error;
 }
 static enum vfs_error nf_create(struct vfs_node *d, const char *name,
                                 const char *data, u64 size,
@@ -448,8 +477,14 @@ static enum vfs_error nf_create(struct vfs_node *d, const char *name,
   fs.inodes[ino].parent = dir->inode;
   if (save_inode(ino) != 0)
     return VFS_NO_MEMORY;
-  if (size != 0U && replace_data(ino, data, size) != 0)
-    return VFS_TOO_LARGE;
+  if (size != 0U) {
+    enum vfs_error error = replace_data(ino, data, size);
+    if (error != VFS_OK) {
+      zero(&fs.inodes[ino], sizeof(fs.inodes[ino]));
+      (void)save_inode(ino);
+      return error;
+    }
+  }
   if (add_entry(dir->inode, ino, name) != 0)
     return VFS_NO_MEMORY;
   return make_node(dir, name, ino, result);
@@ -564,7 +599,7 @@ static enum vfs_error nf_write(struct vfs_node *f, const char *d, u64 n) {
   active_context = node_of(f)->context;
   if (f->type == VFS_NODE_DIRECTORY)
     return VFS_IS_DIRECTORY;
-  return replace_data(node_of(f)->inode, d, n) == 0 ? VFS_OK : VFS_TOO_LARGE;
+  return replace_data(node_of(f)->inode, d, n);
 }
 static enum vfs_error nf_append(struct vfs_node *f, const char *d, u64 n) {
   active_context = node_of(f)->context;

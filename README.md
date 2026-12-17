@@ -1103,6 +1103,33 @@ make build LLVM_PREFIX=/path/to/llvm LLD_PREFIX=/path/to/lld
 No libc or host C++ libraries are needed by the kernel. The host tools are used
 only to assemble, compile, link, and emulate the freestanding image.
 
+## Try the graphical workspace
+
+This is a QEMU development demo, not a native application or a hardware
+installation. Start it from the repository root. On macOS, use the toolchain
+above. On Linux, use GNU Make, Clang, LLD, LLVM tools, and an AArch64 QEMU
+installation with graphical display support. Both commands also require
+Python 3. If the LLVM tools are in `/usr/bin`, pass
+`LLVM_PREFIX=/usr LLD_PREFIX=/usr` to the Make commands below.
+
+1. Run `make workspace-init` once and wait for it to finish. It creates
+   `build-storage/workspace.img` after formatting succeeds and refuses to
+   overwrite an existing image.
+2. Run `make workspace` to boot the existing image. Open or focus the Terminal
+   window and enter `nimedit /users/notes.txt`.
+3. Type a short note, press Ctrl-S to save it, and Ctrl-Q to close the editor.
+   Close QEMU only after saving. Run `make workspace` again and reopen the same
+   file to check that the note persisted.
+
+Use the same `WORKSPACE_IMAGE=/path/to/workspace.img` for initialization and
+subsequent boots if you want to keep the image elsewhere. Back up the image
+before making important changes; this demo does not promise recovery after an
+unclean shutdown. NimEdit writes the new contents before releasing the old blocks,
+so a replacement can fail if there is not enough temporary free space. The workspace uses the host's QEMU display backend. Set
+`QEMU_DISPLAY=gtk` to select GTK on Linux, or point `QEMU` at another compatible
+`qemu-system-aarch64` executable. The existing serial and subsystem test targets
+remain separate from the workspace image.
+
 ## Build and run
 
 From the repository root:

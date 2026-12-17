@@ -15,6 +15,8 @@ long long nimera_read(unsigned long long handle, void *buffer,
 	unsigned long long length);
 long long nimera_write_file(unsigned long long handle, const void *buffer,
 	unsigned long long length);
+long long nimera_replace_file(const char *path, unsigned long long path_length,
+	const void *data, unsigned long long size);
 long long nimera_close(unsigned long long handle);
 int nimera_read_key(struct nimera_key_event *event);
 int nimera_terminal_size(struct nimera_terminal_size *size);
