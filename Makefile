@@ -39,6 +39,8 @@ GUI_RUNTIME_TEST ?= 0
 GUI_TEXTFIELD_TEST ?= 0
 NIMEDIT_GUI_TEST ?= 0
 WORKSPACE ?= 0
+SDK_EXAMPLE ?= 0
+SDK_EXAMPLE_ELF ?=
 PYTHON ?= python3
 ELF_INSTALL_TEST ?= 0
 ELF_RUN_TEST ?= 0
@@ -109,6 +111,7 @@ USER_GUIHELLO_ELF := $(USER_APP_BUILD_DIR)/guihello.elf
 USER_GUIDEMO_ELF := $(USER_APP_BUILD_DIR)/guidemo.elf
 USER_GUITEST_ELF := $(USER_APP_BUILD_DIR)/guitest.elf
 USER_NIMEDIT_ELF := $(USER_APP_BUILD_DIR)/nimedit.elf
+USER_FILES_ELF := $(USER_APP_BUILD_DIR)/files.elf
 USER_CC := $(LLVM_PREFIX)/bin/clang
 USER_LD := $(LLD_PREFIX)/bin/ld.lld
 USER_OBJCOPY := $(LLVM_PREFIX)/bin/llvm-objcopy
@@ -180,6 +183,7 @@ CFLAGS := \
 	-DNIMERA_GUI_TEXTFIELD_TEST=$(GUI_TEXTFIELD_TEST) \
 	-DNIMERA_NIMEDIT_GUI_TEST=$(NIMEDIT_GUI_TEST) \
 	-DNIMERA_WORKSPACE=$(WORKSPACE) \
+	-DNIMERA_SDK_EXAMPLE=$(SDK_EXAMPLE) \
 	-DNIMERA_TERMINAL_APP_TEST=$(TERMINAL_APP_TEST) \
 	-DNIMERA_TERMINAL_FAULT_TEST=$(TERMINAL_FAULT_TEST) \
 	-DNIMERA_TERMINAL_CHECK_TEST=$(TERMINAL_CHECK_TEST) \
@@ -210,6 +214,12 @@ OBJECTS += $(BUILD_DIR)/jobtest-payload.o
 ifneq ($(filter-out 0,$(NIMEDIT_GUI_TEST) $(WORKSPACE)),)
 OBJECTS += $(BUILD_DIR)/nimedit-payload.o
 endif
+ifneq ($(WORKSPACE),0)
+OBJECTS += $(BUILD_DIR)/files-payload.o
+endif
+ifneq ($(SDK_EXAMPLE),0)
+OBJECTS += $(BUILD_DIR)/sdk-example-payload.o
+endif
 ifneq ($(USER_GUI_TEST),0)
 OBJECTS += $(BUILD_DIR)/guihello-payload.o
 OBJECTS += $(BUILD_DIR)/guidemo-payload.o
@@ -221,7 +231,7 @@ OBJECTS += $(BUILD_DIR)/termcheck-payload.o
 endif
 endif
 
-.PHONY: workspace-init workspace build user-app run-panic run-nimedit-gui-format run-nimedit-gui run run-timer run-memory run-exception run-pmm run-heap run-mmu run-mmu-fault run-protection run-protection-write run-protection-exec run-irq run-uart-irq run-uart-overflow run-sched run-blocking run-vfs run-vfs-write run-terminal run-terminal-size run-terminal-size-fallback run-editor run-block run-user run-user-protection run-user-terminal run-user-editor-format run-user-editor run-user-editor-test run-user-utils run-elf-format run-elf run-elf-test run-user-files run-commands run-terminal-app run-terminal-app-format run-terminal-fault run-processes run-pipes run-redirection run-jobs run-fb-terminal run-fb-terminal-test run-native-input-test run-utf8-test run-compositor run-windows run-window-close run-window-resize run-render-batching run-user-gui-format run-user-gui run-gui-runtime-format run-gui-runtime run-gui-textfield run-font nimfs-elf-disk-create nimfs-elf-disk-reset disk-create disk-reset nimfs-disk-create nimfs-disk-reset nimfs-root-create nimfs-data-create nimfs-data-reset nimfs-data2-create nimfs-data2-reset run-nimfs-format run-nimfs run-nimfs-data-format run-nimfs-multi-format run-nimfs-multi run-nimfs-volume-format run-mounts run-volume clean
+.PHONY: workspace-init workspace sdk-example-input build user-app run-panic run-nimedit-gui-format run-nimedit-gui run run-timer run-memory run-exception run-pmm run-heap run-mmu run-mmu-fault run-protection run-protection-write run-protection-exec run-irq run-uart-irq run-uart-overflow run-sched run-blocking run-vfs run-vfs-write run-terminal run-terminal-size run-terminal-size-fallback run-editor run-block run-user run-user-protection run-user-terminal run-user-editor-format run-user-editor run-user-editor-test run-user-utils run-elf-format run-elf run-elf-test run-user-files run-commands run-terminal-app run-terminal-app-format run-terminal-fault run-processes run-pipes run-redirection run-jobs run-fb-terminal run-fb-terminal-test run-native-input-test run-utf8-test run-compositor run-windows run-window-close run-window-resize run-render-batching run-user-gui-format run-user-gui run-gui-runtime-format run-gui-runtime run-gui-textfield run-font nimfs-elf-disk-create nimfs-elf-disk-reset disk-create disk-reset nimfs-disk-create nimfs-disk-reset nimfs-root-create nimfs-data-create nimfs-data-reset nimfs-data2-create nimfs-data2-reset run-nimfs-format run-nimfs run-nimfs-data-format run-nimfs-multi-format run-nimfs-multi run-nimfs-volume-format run-mounts run-volume clean
 
 build: $(ELF)
 
@@ -347,10 +357,21 @@ $(BUILD_DIR)/guitest-payload.o: $(USER_GUITEST_ELF) | $(BUILD_DIR)/.dir
 $(BUILD_DIR)/nimedit-payload.o: $(USER_NIMEDIT_ELF) | $(BUILD_DIR)/.dir
 	$(USER_OBJCOPY) -I binary -O elf64-littleaarch64 -B aarch64 $< $@
 
+$(BUILD_DIR)/files-payload.o: $(USER_FILES_ELF) | $(BUILD_DIR)/.dir
+	$(USER_OBJCOPY) -I binary -O elf64-littleaarch64 -B aarch64 $< $@
+
+export SDK_EXAMPLE_ELF
+
+sdk-example-input:
+
+$(BUILD_DIR)/sdk-example-payload.o: sdk-example-input | $(BUILD_DIR)/.dir
+	$(PYTHON) tools/stage_sdk_elf.py "$(BUILD_DIR)/sdk_example.elf"
+	cd "$(BUILD_DIR)" && "$(USER_OBJCOPY)" -I binary -O elf64-littleaarch64 -B aarch64 sdk_example.elf sdk-example-payload.o
+
 $(BUILD_DIR)/termcheck-payload.o: $(USER_TERMCHECK_ELF) | $(BUILD_DIR)/.dir
 	$(USER_OBJCOPY) -I binary -O elf64-littleaarch64 -B aarch64 $< $@
 
-user-app: $(USER_APP_ELF) $(USER_CAT_ELF) $(USER_FILETEST_ELF) $(USER_KEYTEST_ELF) $(USER_FAULTTEST_ELF) $(USER_TERMCHECK_ELF) $(USER_EDIT_ELF) $(USER_NIMEDIT_ELF) $(USER_LS_ELF) $(USER_MKDIR_ELF) $(USER_TOUCH_ELF) $(USER_RM_ELF) $(USER_RMDIR_ELF) $(USER_MV_ELF) $(USER_PWD_ELF) $(USER_WRITE_ELF) $(USER_APPEND_ELF) $(USER_PIDTEST_ELF) $(USER_PROCTEST_ELF) $(USER_PROCFAULT_ELF) $(USER_UPPER_ELF) $(USER_PIPETEST_ELF) $(USER_JOBTEST_ELF) $(USER_GUIHELLO_ELF) $(USER_GUIDEMO_ELF) $(USER_GUITEST_ELF)
+user-app: $(USER_APP_ELF) $(USER_CAT_ELF) $(USER_FILETEST_ELF) $(USER_KEYTEST_ELF) $(USER_FAULTTEST_ELF) $(USER_TERMCHECK_ELF) $(USER_EDIT_ELF) $(USER_NIMEDIT_ELF) $(USER_FILES_ELF) $(USER_LS_ELF) $(USER_MKDIR_ELF) $(USER_TOUCH_ELF) $(USER_RM_ELF) $(USER_RMDIR_ELF) $(USER_MV_ELF) $(USER_PWD_ELF) $(USER_WRITE_ELF) $(USER_APPEND_ELF) $(USER_PIDTEST_ELF) $(USER_PROCTEST_ELF) $(USER_PROCFAULT_ELF) $(USER_UPPER_ELF) $(USER_PIPETEST_ELF) $(USER_JOBTEST_ELF) $(USER_GUIHELLO_ELF) $(USER_GUIDEMO_ELF) $(USER_GUITEST_ELF)
 
 $(USER_GUIHELLO_ELF): $(USER_APP_BUILD_DIR)/start.o $(USER_APP_BUILD_DIR)/guihello.o $(USER_APP_BUILD_DIR)/syscall.o user/apps/guihello/linker.ld | $(USER_APP_BUILD_DIR)/.dir
 	$(USER_LD) -T user/apps/guihello/linker.ld -m aarch64elf -e _start -z max-page-size=0x1000 -Map=$(USER_APP_BUILD_DIR)/guihello.map -o $@ $(USER_APP_BUILD_DIR)/start.o $(USER_APP_BUILD_DIR)/guihello.o $(USER_APP_BUILD_DIR)/syscall.o
@@ -383,6 +404,12 @@ $(USER_APP_BUILD_DIR)/gui.o: user/runtime/gui/gui.c user/include/nimera/gui.h us
 
 $(USER_APP_BUILD_DIR)/font.o: user/runtime/gui/font.c user/include/nimera/gui.h user/include/nimera/user.h | $(USER_APP_BUILD_DIR)/.dir
 	$(USER_CC) $(USER_GUI_CFLAGS) -c $< -o $@
+
+$(USER_APP_BUILD_DIR)/files.o: user/apps/files/main.c user/include/nimera/user.h user/include/nimera/gui.h | $(USER_APP_BUILD_DIR)/.dir
+	$(USER_CC) $(USER_GUI_CFLAGS) -c $< -o $@
+
+$(USER_FILES_ELF): $(USER_APP_BUILD_DIR)/start.o $(USER_APP_BUILD_DIR)/files.o $(USER_APP_BUILD_DIR)/gui.o $(USER_APP_BUILD_DIR)/font.o $(USER_APP_BUILD_DIR)/syscall.o user/apps/files/linker.ld | $(USER_APP_BUILD_DIR)/.dir
+	$(USER_LD) -T user/apps/files/linker.ld -m aarch64elf -e _start -z max-page-size=0x1000 -o $@ $(filter %.o,$^)
 
 $(USER_APP_ELF): $(USER_APP_BUILD_DIR)/start.o $(USER_APP_BUILD_DIR)/hello.o $(USER_APP_BUILD_DIR)/syscall.o user/apps/hello/linker.ld | $(USER_APP_BUILD_DIR)/.dir
 	$(USER_LD) -T user/apps/hello/linker.ld -m aarch64elf -e _start -z max-page-size=0x1000 -Map=$(USER_APP_BUILD_DIR)/hello.map -o $@ $(USER_APP_BUILD_DIR)/start.o $(USER_APP_BUILD_DIR)/hello.o $(USER_APP_BUILD_DIR)/syscall.o
@@ -614,8 +641,8 @@ run-gui-textfield: nimfs-elf-disk-create user-app
 export WORKSPACE_IMAGE
 
 workspace-init:
-	$(MAKE) BUILD_DIR=build-workspace-format WORKSPACE=1 NIMFS_FORMAT_TEST=1 ELF_INSTALL_TEST=1 build
-	$(PYTHON) tools/workspace.py init "$(QEMU)" "$(QEMU_MACHINE)" "$(QEMU_MEMORY)" build-workspace-format/baremetal-aarch64.elf
+	$(MAKE) BUILD_DIR=$(if $(SDK_EXAMPLE_ELF),build-workspace-sdk-format,build-workspace-format) WORKSPACE=1 SDK_EXAMPLE=$(if $(SDK_EXAMPLE_ELF),1,0) NIMFS_FORMAT_TEST=1 ELF_INSTALL_TEST=1 build
+	$(PYTHON) tools/workspace.py init "$(QEMU)" "$(QEMU_MACHINE)" "$(QEMU_MEMORY)" $(if $(SDK_EXAMPLE_ELF),build-workspace-sdk-format,build-workspace-format)/baremetal-aarch64.elf
 
 workspace:
 	@test -f "$$WORKSPACE_IMAGE" || { echo "No workspace image. Run make workspace-init first." >&2; exit 1; }
@@ -1082,4 +1109,4 @@ run-mounts: nimfs-root-reset nimfs-data-reset
 
 
 clean:
-	rm -rf build build-run build-panic build-timer build-memory build-exception build-pmm build-heap build-mmu build-mmu-fault build-protection build-protection-write build-protection-exec build-irq build-uart-irq build-uart-overflow build-sched build-blocking build-vfs build-vfs-write build-terminal build-terminal-size build-terminal-size-fallback build-editor build-block build-user build-user-protection build-nimfs build-nimfs-format build-nimfs-multi-format build-nimfs-multi build-nimfs-volume-format build-mounts build-volume build-elf build-elf-format build-elf-test build-elf-test2 build-user-files build-user-format build-shell-user build-shell-terminal build-commands build-command-format build-terminal-app build-terminal-format build-terminal-fault build-user-terminal build-user-terminal-format build-user-editor build-user-editor-test build-user-editor-shell build-user-utils build-processes build-pipes build-redirection build-jobs build-jobs-interactive build-graphics build-fb-terminal build-fb-terminal-test build-compositor build-windows build-window-close build-window-resize build-render-batching build-render-before build-native-input-test build-utf8-test build-user-app build-user-app-test build-user-gui build-user-gui-format build-gui-format build-utils build-utils-format build-gui-runtime build-gui-runtime-format build-gui-textfield build-nimedit-gui build-nimedit-gui-format build-workspace build-workspace-format
+	rm -rf build build-run build-panic build-timer build-memory build-exception build-pmm build-heap build-mmu build-mmu-fault build-protection build-protection-write build-protection-exec build-irq build-uart-irq build-uart-overflow build-sched build-blocking build-vfs build-vfs-write build-terminal build-terminal-size build-terminal-size-fallback build-editor build-block build-user build-user-protection build-nimfs build-nimfs-format build-nimfs-multi-format build-nimfs-multi build-nimfs-volume-format build-mounts build-volume build-elf build-elf-format build-elf-test build-elf-test2 build-user-files build-user-format build-shell-user build-shell-terminal build-commands build-command-format build-terminal-app build-terminal-format build-terminal-fault build-user-terminal build-user-terminal-format build-user-editor build-user-editor-test build-user-editor-shell build-user-utils build-processes build-pipes build-redirection build-jobs build-jobs-interactive build-graphics build-fb-terminal build-fb-terminal-test build-compositor build-windows build-window-close build-window-resize build-render-batching build-render-before build-native-input-test build-utf8-test build-user-app build-user-app-test build-user-gui build-user-gui-format build-gui-format build-utils build-utils-format build-gui-runtime build-gui-runtime-format build-gui-textfield build-nimedit-gui build-nimedit-gui-format build-workspace build-workspace-format build-workspace-sdk-format

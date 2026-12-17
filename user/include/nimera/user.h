@@ -40,6 +40,8 @@ long long nimera_open_directory(const char *path, unsigned long long length);
 long long nimera_read_directory(unsigned long long handle,
 	struct nimera_dir_entry *entry);
 int nimera_mkdir(const char *path, unsigned long long length);
+/* Open a regular file in NimEdit; returns when the editor closes. */
+long long nimera_open_in_editor(const char *path, unsigned long long length);
 int nimera_unlink(const char *path, unsigned long long length);
 int nimera_rmdir(const char *path, unsigned long long length);
 int nimera_rename(const char *source, unsigned long long source_length,

@@ -155,3 +155,9 @@ nimera_replace_file:
 	mov x8, #29
 	svc #0
 	ret
+
+	.global nimera_open_in_editor
+nimera_open_in_editor:
+	mov x8, #30
+	svc #0
+	ret

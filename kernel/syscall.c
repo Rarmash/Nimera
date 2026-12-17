@@ -329,6 +329,19 @@ struct irq_frame *syscall_handle(struct irq_frame *frame)
 			(u64)NIMERA_NERR_INVALID : (u64)elf_user_rmdir(path);
 		return frame;
 	}
+	case NIMERA_SYS_OPEN_IN_EDITOR: {
+		char path[VFS_PATH_MAX];
+		u64 length = frame->x[1];
+		if (copy_user_path(frame->x[0], length, path) != 0) {
+			frame->x[0] = (u64)NIMERA_NERR_INVALID; return frame;
+		}
+		for (u64 i = 0ULL; i < length; ++i)
+			if (path[i] == '\0') {
+				frame->x[0] = (u64)NIMERA_NERR_INVALID; return frame;
+			}
+		frame->x[0] = (u64)elf_user_open_in_editor(path, length);
+		return frame;
+	}
 	case NIMERA_SYS_REPLACE_FILE: {
 		char path[VFS_PATH_MAX];
 		char *data = (char *)0;

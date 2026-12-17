@@ -1125,10 +1125,54 @@ Use the same `WORKSPACE_IMAGE=/path/to/workspace.img` for initialization and
 subsequent boots if you want to keep the image elsewhere. Back up the image
 before making important changes; this demo does not promise recovery after an
 unclean shutdown. NimEdit writes the new contents before releasing the old blocks,
-so a replacement can fail if there is not enough temporary free space. The workspace uses the host's QEMU display backend. Set
+so a replacement can fail if there is not enough temporary free space. The
+workspace uses the host's QEMU display backend. Set
 `QEMU_DISPLAY=gtk` to select GTK on Linux, or point `QEMU` at another compatible
 `qemu-system-aarch64` executable. The existing serial and subsystem test targets
 remain separate from the workspace image.
+
+### Browse files in the workspace
+
+From the guest Terminal, run `files` to browse the root directory, or
+`files /users` to start in a particular directory. Use Up/Down to select a
+row and Enter to open it. Backspace or Left goes up one directory; Home/End
+moves to the first or last item, and Ctrl-R refreshes the listing. You can
+also select a row with the pointer and use the Open and Up buttons.
+
+Opening a regular file sends its path to NimEdit. Files itself is read-only:
+it does not create, rename, copy, or delete entries. New workspace images
+include Files. If your existing image predates it, keep that image and use
+`make workspace-init WORKSPACE_IMAGE=build-storage/files-demo.img` to create
+a separate demo image. Boot it with
+`make workspace WORKSPACE_IMAGE=build-storage/files-demo.img`. There is no
+in-place upgrade in this milestone.
+
+## Build a userspace app with the experimental SDK
+
+Export the SDK to a new directory outside the repository:
+
+```sh
+python3 tools/export_sdk.py --output /tmp/nimera-sdk
+make -C /tmp/nimera-sdk/example USER_CC=clang USER_LD=ld.lld
+```
+
+The example is a small windowed app. Its output is
+`/tmp/nimera-sdk/example/build/example.elf`. The SDK includes the public
+headers, startup code, syscall wrappers and GUI runtime used by the example;
+it does not include Clang, LLD, or a C library. Use a matching Nimera revision:
+the freestanding AArch64 application ABI is experimental and may change.
+
+Install the example while creating a separate, new workspace image:
+
+```sh
+make workspace-init WORKSPACE_IMAGE=build-storage/sdk-demo.img \
+  SDK_EXAMPLE_ELF=/tmp/nimera-sdk/example/build/example.elf
+make workspace WORKSPACE_IMAGE=build-storage/sdk-demo.img
+```
+
+In the guest Terminal, run `sdk-example` to open its window. The initialization
+step does not update an existing image. If the demo path already exists,
+choose a different unused image path rather than deleting the old one.
 
 ## Build and run
 

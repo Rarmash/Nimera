@@ -849,6 +849,16 @@ struct nimera_surface *window_manager_terminal_client_surface(void)
 		(struct nimera_surface *)0 : &terminal_window->client_surface;
 }
 
+void window_manager_focus_process(struct process *owner)
+{
+	struct nimera_window *top = (struct nimera_window *)0;
+	for (unsigned int index = 0U; index < WINDOW_MANAGER_MAX_WINDOWS; ++index)
+		if (windows[index].visible != 0U && windows[index].owner == owner &&
+		    (top == (struct nimera_window *)0 || windows[index].z_order > top->z_order))
+			top = &windows[index];
+	if (top != (struct nimera_window *)0) window_focus(top);
+}
+
 int window_manager_terminal_focused(void)
 {
 	return focused_window == terminal_window && terminal_window != (struct nimera_window *)0 &&

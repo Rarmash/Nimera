@@ -83,6 +83,7 @@ int window_manager_read_user_event(struct process *owner, u64 handle,
 					struct nimera_window_event *event);
 void window_manager_destroy_process_windows(struct process *owner);
 struct nimera_surface *window_manager_terminal_client_surface(void);
+void window_manager_focus_process(struct process *owner);
 int window_manager_terminal_focused(void);
 int window_manager_test(void);
 

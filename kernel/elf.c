@@ -1,3 +1,4 @@
+#include <nimera/irq.h>
 #include <nimera/elf.h>
 #include <nimera/console.h>
 #include <nimera/format.h>
@@ -43,7 +44,8 @@ static u64 next_pid = 1ULL;
 static struct process *operation_process(void)
 {
 	struct process *process = scheduler_current_process();
-	return process != (struct process *)0 ? process : loading_process;
+	/* During load/reap the target is not necessarily the running caller. */
+	return loading_process != (struct process *)0 ? loading_process : process;
 }
 
 #define pages (operation_process()->pages)
@@ -410,7 +412,7 @@ enum elf_result elf_load_user_with_stdio(struct vfs_node *cwd, const char *path,
 		phnum = read16(h + 56);
 		if (phentsize != 56U || phnum == 0U || phnum > ELF_MAX_PHNUM ||
 		    phoff > size || (u64)phnum * phentsize > size - phoff) {
-			image = (char *)0; return ELF_INVALID;
+			image = (char *)0; discard_process(process); return ELF_INVALID;
 		}
 		for (unsigned int index = 0U; index < phnum; ++index) {
 			const unsigned char *p = h + phoff + (u64)index * phentsize;
@@ -427,7 +429,7 @@ enum elf_result elf_load_user_with_stdio(struct vfs_node *cwd, const char *path,
 			if (((flags & PF_W) != 0U && (flags & PF_X) != 0U) ||
 			    filesz > memsz || !range_inside(offset, filesz, size) ||
 			    virtual_address > ~0ULL - memsz) {
-					image = (char *)0; return ELF_INVALID;
+					image = (char *)0; discard_process(process); return ELF_INVALID;
 			}
 			start = align_down(virtual_address);
 			end = align_up(virtual_address + memsz);
@@ -793,6 +795,43 @@ long long elf_user_rmdir(const char *path)
 	return user_vfs_result(vfs_rmdir(user_cwd, path));
 }
 
+long long elf_user_open_in_editor(const char *path, u64 length)
+{
+	static const char executable[] = "/apps/nimedit";
+	struct process *caller = process_current();
+	struct process *editor;
+	struct vfs_node *file;
+	struct elf_argument argv[2] = {{executable, sizeof(executable) - 1U}, {path, length}};
+	enum vfs_error resolved;
+	enum elf_result loaded;
+	long long status;
+
+	if (caller == (struct process *)0 || caller->cwd == (struct vfs_node *)0 ||
+	    length == 0ULL || length > ELF_MAX_ARGUMENT_BYTES - (sizeof(executable) - 1U))
+		return NIMERA_NERR_INVALID;
+	resolved = vfs_resolve(caller->cwd, path, &file);
+	if (resolved != VFS_OK) return user_vfs_error(resolved);
+	if (vfs_node_type(file) != VFS_NODE_FILE) {
+		vfs_node_release(file);
+		return NIMERA_NERR_IS_DIRECTORY;
+	}
+	vfs_node_release(file);
+	/* Fixed executable; the selected path is one literal argument. */
+	loaded = elf_load_user(caller->cwd, executable, argv, 2U);
+	if (loaded == ELF_NOT_FOUND) return NIMERA_NERR_NOT_FOUND;
+	if (loaded == ELF_BUSY || loaded == ELF_NO_MEMORY) return NIMERA_NERR_NO_MEMORY;
+	if (loaded != ELF_OK) return NIMERA_NERR_IO;
+	editor = process_last_spawned();
+	/* Only the editor waits on GUI input until it closes. */
+	irq_enable();
+	while (process_is_zombie(editor) == 0) arch_wait_for_event();
+	irq_disable();
+	status = editor->exit_status;
+	process_reap(editor);
+	window_manager_focus_process(caller);
+	return status == 0LL ? 0LL : NIMERA_NERR_IO;
+}
+
 long long elf_user_replace_file(const char *path, const char *data, u64 size)
 {
 	struct vfs_node *node = (struct vfs_node *)0;
@@ -904,6 +943,14 @@ int elf_install_test_payload(struct vfs_node *root)
 	extern const unsigned char _binary_build_user_app_guidemo_elf_start[];
 	extern const unsigned char _binary_build_user_app_guidemo_elf_end[];
 	#endif
+	#if NIMERA_WORKSPACE
+	extern const unsigned char _binary_build_user_app_files_elf_start[];
+	extern const unsigned char _binary_build_user_app_files_elf_end[];
+	#endif
+	#if NIMERA_SDK_EXAMPLE
+	extern const unsigned char _binary_sdk_example_elf_start[];
+	extern const unsigned char _binary_sdk_example_elf_end[];
+	#endif
 	#if NIMERA_NIMEDIT_GUI_TEST || NIMERA_WORKSPACE
 	extern const unsigned char _binary_build_user_app_nimedit_elf_start[];
 	extern const unsigned char _binary_build_user_app_nimedit_elf_end[];
@@ -965,6 +1012,14 @@ int elf_install_test_payload(struct vfs_node *root)
 			 _binary_build_user_app_guihello_elf_end},
 			{"/apps/guidemo", _binary_build_user_app_guidemo_elf_start,
 			 _binary_build_user_app_guidemo_elf_end}
+			#endif
+			#if NIMERA_WORKSPACE
+			,{"/apps/files", _binary_build_user_app_files_elf_start,
+			 _binary_build_user_app_files_elf_end}
+			#endif
+			#if NIMERA_SDK_EXAMPLE
+			,{"/apps/sdk-example", _binary_sdk_example_elf_start,
+			 _binary_sdk_example_elf_end}
 			#endif
 			#if NIMERA_NIMEDIT_GUI_TEST || NIMERA_WORKSPACE
 			,{"/apps/nimedit", _binary_build_user_app_nimedit_elf_start,
